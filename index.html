@@ -96,6 +96,9 @@ main{max-width:680px;margin:0 auto;padding:0 16px 24px}
 .chip{font-weight:500;color:var(--mute);padding:0}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #stop{background:var(--down);color:#fff;font-weight:600;padding:0}
+#stop.resume{background:var(--acc)}
+.bpm b.tmp{color:var(--acc)}
+#tNote button{min-height:0;height:26px;padding:0 10px;margin-left:6px;font-size:13px;font-weight:600;border-radius:8px;background:var(--accSoft);color:var(--acc)}
 </style>
 <div id="tp">
  <div id="tpIn">
@@ -437,8 +440,12 @@ function gc(){const n=ctx.currentTime;pads=pads.filter(p=>{if(p.target===0&&n>p.
 
 /* ---------- transport ---------- */
 let cur=null,queued=null,stopAt=null;
+/* last: the song the play bar shows, kept after Stop so it can be restarted.
+   tmp: a play-bar tempo change for one song that is not saved to the setlist unless kept. */
+let last=null,tmp=null;
+const eff=s=>tmp&&tmp.song===s?{...s,bpm:tmp.bpm}:s;
 function seg(song,t){
-  const{buf,P}=renderClick(song),src=ctx.createBufferSource(),g=ctx.createGain();
+  const{buf,P}=renderClick(eff(song)),src=ctx.createBufferSource(),g=ctx.createGain();
   src.buffer=buf;src.loop=true;g.gain.value=song.click?1:0;src.connect(g);g.connect(clickBus);src.start(t);
   return{song,src,g,start:t,dur:buf.duration,P};
 }
@@ -448,7 +455,7 @@ const atBar=()=>settings.mode==='bar'&&cur.song.click;
 function arm(t){setTimeout(promote,Math.max(0,(t-ctx.currentTime)*1000)+40)}
 function promote(){
   if(!ctx)return;const n=ctx.currentTime;let ch=false;
-  if(queued&&n>=queued.start){cur=queued;queued=null;ch=true}
+  if(queued&&n>=queued.start){cur=queued;queued=null;ch=true;if(tmp&&tmp.song!==cur.song)tmp=null}
   if(stopAt!==null&&n>=stopAt){cur=null;queued=null;stopAt=null;ended();ch=true}
   if(ch)render();
 }
@@ -460,6 +467,8 @@ function resched(){
 }
 function play(song){
   ensureCtx();promote();
+  if(tmp&&tmp.song!==song)tmp=null;
+  last=song;
   if(!cur){const t=ctx.currentTime+.1;cur=seg(song,t);schedPads(song,t,Math.max(3,settings.xfade));wake(true);render();return}
   if(queued){queued.src.stop();queued=null}
   if(song===cur.song){cur.src.stop(1e9);stopAt=null;resched();render();return}
@@ -520,13 +529,17 @@ function render(){
     return `<li class="song${on?' on':''}${n?' next':''}" data-id="${s.id}"><span class="st">${on?'<span class="eq"><i></i><i></i><i></i></span>':n?nextIc:''}</span><button class="go" data-go="${s.id}"><strong class="ell">${esc(s.name)}</strong><span class="ell">${esc(meta(s))}</span></button><button class="ed" data-ed="${s.id}" aria-label="Edit ${esc(s.name)}">${pencil}</button></li>`;
   }).join('');
   $('hint').textContent=(settings.mode==='bar'?'Tap a song to start. Tap another and it comes in at the end of the bar.':'Tap a song to start. Tap another to switch straight away.')+(songs.length>1?' Press and hold a song to drag it.':'');
-  const s=cur&&cur.song;
+  if(last&&!songs.includes(last)){last=null;tmp=null}
+  if(tmp&&!songs.includes(tmp.song))tmp=null;
+  const s=cur?cur.song:last,t=tmp&&tmp.song===s?tmp:null;
   $('tName').textContent=s?s.name:'Nothing playing';
-  $('bVal').textContent=s?s.bpm:'–';
+  $('bVal').textContent=s?eff(s).bpm:'–';$('bVal').classList.toggle('tmp',!!t);
   for(const id of ['bDn','bUp','cClick','cPad','stop'])$(id).disabled=!s;
   $('cClick').setAttribute('aria-pressed',!!(s&&s.click));$('cPad').setAttribute('aria-pressed',!!(s&&s.pad));
-  $('stop').textContent=stopAt!==null?'Stop now':'Stop';
-  $('tNote').textContent=!s?'':stopAt!==null?'Stopping at bar end':nx?'Next: '+nx.name:'';
+  $('stop').textContent=!cur&&s?'Play':stopAt!==null?'Stop now':'Stop';
+  $('stop').classList.toggle('resume',!cur&&!!s);
+  $('tNote').innerHTML=!s?'':stopAt!==null?'Stopping at bar end':nx&&nx!==s?'Next: '+esc(nx.name):
+    t?`was ${s.bpm}<button type="button" data-t="keep">Keep</button><button type="button" data-t="reset">Reset</button>`:cur?'':'Stopped';
 }
 const byId=id=>songs.find(s=>s.id===id);
 let suppress=false;
@@ -536,12 +549,20 @@ $('list').addEventListener('click',e=>{
   if(g)play(byId(g.dataset.go));else if(d)openEd(byId(d.dataset.ed));
 });
 $('list').addEventListener('contextmenu',e=>e.preventDefault());
-$('stop').onclick=stop;
-const nudge=n=>{if(!cur)return;const s=cur.song;s.bpm=Math.max(10,Math.min(400,s.bpm+n));save();retime(s);render()};
+$('stop').onclick=()=>{if(cur)stop();else if(last)play(last)};
+const barSong=()=>cur?cur.song:last;
+/* play-bar tempo changes are temporary: they apply now, and are saved to the setlist only with Keep */
+const nudge=n=>{const s=barSong();if(!s)return;
+  const b=Math.max(10,Math.min(400,eff(s).bpm+n));tmp=b===s.bpm?null:{song:s,bpm:b};
+  if(cur&&(cur.song===s||(queued&&queued.song===s)))retime(s);render()};
 $('bDn').onclick=()=>nudge(-1);$('bUp').onclick=()=>nudge(1);
+$('tNote').onclick=e=>{const b=e.target.closest('[data-t]');if(!b||!tmp)return;const s=tmp.song;
+  if(b.dataset.t==='keep'){s.bpm=tmp.bpm;tmp=null;save()}
+  else{tmp=null;if(cur&&(cur.song===s||(queued&&queued.song===s)))retime(s)}
+  render()};
 const setClickGain=s=>{for(const x of [cur,queued])if(x&&x.song===s)x.g.gain.setTargetAtTime(s.click?1:0,ctx.currentTime,.01)};
-$('cClick').onclick=()=>{if(!cur)return;const s=cur.song;s.click=!s.click;setClickGain(s);save();render()};
-$('cPad').onclick=()=>{if(!cur)return;cur.song.pad=!cur.song.pad;resched();save();render()};
+$('cClick').onclick=()=>{const s=barSong();if(!s)return;s.click=!s.click;if(ctx)setClickGain(s);save();render()};
+$('cPad').onclick=()=>{const s=barSong();if(!s)return;s.pad=!s.pad;resched();save();render()};
 $('add').onclick=()=>openEd(null);
 addEventListener('pointerdown',()=>{if(!ctx)ensureCtx()},{once:true});
 
@@ -672,6 +693,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('ed').hidden=true
 $('eSave').onclick=()=>{
   const v={...draft(),name:$('eName').value.trim()||'Untitled',click:$('eClick').checked,pad:$('ePad').checked,key:+$('eKey').value,quality:$('eQ').value};
   if(editing){
+    if(tmp&&tmp.song===editing&&v.bpm!==editing.bpm)tmp=null;
     Object.assign(editing,v);
     if(cur&&(cur.song===editing||(queued&&queued.song===editing))){retime(editing);setClickGain(editing);resched()}
     if(ctx&&editing.pad)renderPad(editing).catch(()=>{});
