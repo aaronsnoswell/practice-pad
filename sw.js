@@ -1,5 +1,5 @@
 // Practice pad offline cache. Bump VERSION whenever you upload a new index.html.
-const VERSION = 'practice-pad-v3';
+const VERSION = 'practice-pad-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
