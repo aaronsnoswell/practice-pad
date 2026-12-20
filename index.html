@@ -24,6 +24,7 @@ button:disabled{opacity:.4;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 svg{display:block}
 .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sClear{color:var(--down);font-weight:600}#sClear.armed{background:var(--down);color:#fff}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -252,7 +253,7 @@ main{flex:1 0 auto}
   <div class="f"><label for="bk">Backup: copy this text to save your songs, or paste a backup and press Import</label>
     <textarea id="bk" spellcheck="false"></textarea>
     <div class="row"><button id="bkCopy">Copy</button><button id="bkImp">Import</button><span id="bkMsg" style="color:var(--mute);font-size:13px"></span></div></div>
-  <div class="row" style="justify-content:flex-end"><button id="sDone" class="pri">Done</button></div>
+  <div class="row" style="justify-content:space-between"><button id="sClear" type="button">Clear setlist</button><button id="sDone" class="pri">Done</button></div>
  </div>
 </div>
 
@@ -691,7 +692,16 @@ function dEnd(){
 document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
 
 /* ---------- settings ---------- */
-$('gear').onclick=()=>$('set').hidden=false;
+let clearT=0;
+const disarm=()=>{clearTimeout(clearT);$('sClear').classList.remove('armed');$('sClear').textContent='Clear setlist';$('sClear').disabled=!songs.length};
+$('gear').onclick=()=>{disarm();$('set').hidden=false};
+$('sClear').onclick=()=>{
+  if(!$('sClear').classList.contains('armed')){
+    clearTimeout(clearT);$('sClear').classList.add('armed');
+    $('sClear').textContent=`Tap again to delete ${songs.length} song${songs.length===1?'':'s'}`;
+    clearT=setTimeout(disarm,4000);return}
+  hardStop();songs=[];save();render();disarm();$('set').hidden=true;
+};
 $('sDone').onclick=()=>$('set').hidden=true;
 function bindSettings(){
   const m={sClick:'clickVol',sPad:'padVol',sBright:'bright',sFade:'xfade'};
