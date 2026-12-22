@@ -809,10 +809,10 @@ function setupShare(){
   if(framed)return;
   $('share').hidden=false;
   $('share').onclick=async()=>{
-    if(!songs.length){toast('Add a song first');return}
+    // with no songs linkHash() is empty, so this shares the app itself
     const url=location.origin+location.pathname+linkHash();
-    if(navigator.share){try{await navigator.share({title:'Practice pad setlist',url});return}catch(e){if(e.name==='AbortError')return}}
-    try{await navigator.clipboard.writeText(url);toast('Link copied')}catch(e){toast('Copy the address from the address bar')}
+    if(navigator.share){try{await navigator.share({title:songs.length?'Practice pad setlist':'Practice pad',url});return}catch(e){if(e.name==='AbortError')return}}
+    try{await navigator.clipboard.writeText(url);toast(songs.length?'Setlist link copied':'App link copied')}catch(e){toast('Copy the address from the address bar')}
   };
   addEventListener('hashchange',()=>{if(fromHash()){hardStop();save();render();if(ctx)prewarm()}});
   $('restoreBtn').onclick=()=>{try{const prev=JSON.parse(localStorage.getItem('wpp.prev'));if(Array.isArray(prev)){hardStop();songs=prev.map(migrate);save();render();if(ctx)prewarm()}}catch(e){}$('restore').hidden=true};
